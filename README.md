@@ -5,6 +5,7 @@
 настоящая ML-модель не используются — локальный мок имитирует две важные
 особенности реального сервиса: генерация занимает несколько секунд и иногда
 завершается ошибкой.
+Screencast - https://drive.google.com/file/d/1JgkWhehl6Ke76uFeb4mE7ABcuFf6qkKp/view?usp=sharing
 
 ```bash
 flutter pub get
