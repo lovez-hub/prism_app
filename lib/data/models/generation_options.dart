@@ -46,7 +46,12 @@ enum QualityLevel {
   high('High', '2K · more detail', 2, true),
   ultra('Ultra', '4K · maximum detail', 3, true);
 
-  const QualityLevel(this.label, this.description, this.detailFactor, this.isPro);
+  const QualityLevel(
+    this.label,
+    this.description,
+    this.detailFactor,
+    this.isPro,
+  );
 
   final String label;
   final String description;
@@ -134,9 +139,18 @@ class GenerationOptions extends Equatable {
         json['quality'],
         QualityLevel.standard,
       ),
-      creativity: (json['creativity'] as num?)?.toDouble() ?? 0.5,
-      negativePrompt: json['negativePrompt'] as String? ?? '',
-      seed: json['seed'] as int?,
+      creativity: switch (json['creativity']) {
+        final num value when value.isFinite => value.clamp(0, 1).toDouble(),
+        _ => 0.5,
+      },
+      negativePrompt: switch (json['negativePrompt']) {
+        final String value => value,
+        _ => '',
+      },
+      seed: switch (json['seed']) {
+        final int value when value >= 0 => value,
+        _ => null,
+      },
     );
   }
 

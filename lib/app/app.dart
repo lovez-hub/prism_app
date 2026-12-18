@@ -20,16 +20,17 @@ import 'theme.dart';
 /// Composition root. Repositories are created once and shared; blocs are
 /// app-scoped because all three tabs stay alive in an [IndexedStack].
 class PrismApp extends StatelessWidget {
-  const PrismApp({required this.store, super.key});
+  const PrismApp({required this.store, this.generator, super.key});
 
   final PreferencesStore store;
+  final MockImageGenerator? generator;
 
   @override
   Widget build(BuildContext context) {
     return MultiRepositoryProvider(
       providers: [
         RepositoryProvider(create: (_) => store),
-        RepositoryProvider(create: (_) => MockImageGenerator()),
+        RepositoryProvider(create: (_) => generator ?? MockImageGenerator()),
         RepositoryProvider(create: (_) => HistoryRepository(store)),
         RepositoryProvider(create: (_) => SettingsRepository(store)),
         RepositoryProvider(create: (_) => SubscriptionRepository(store)),

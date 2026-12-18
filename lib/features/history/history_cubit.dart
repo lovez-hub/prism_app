@@ -65,7 +65,7 @@ class HistoryCubit extends Cubit<HistoryState> {
         HistoryState(
           items: _repository.items,
           lastViewedAt: DateTime.fromMillisecondsSinceEpoch(
-            _store.readInt(_lastViewedKey),
+            _lastViewedMillis(_store),
           ),
         ),
       ) {
@@ -90,6 +90,13 @@ class HistoryCubit extends Cubit<HistoryState> {
 
   static const _lastViewedKey = 'history.lastViewed.v1';
 
+  static int _lastViewedMillis(PreferencesStore store) {
+    final value = store.readInt(_lastViewedKey);
+    return value > 0 && value <= DateTime.now().millisecondsSinceEpoch
+        ? value
+        : 0;
+  }
+
   void filterByStyle(ArtStyle? style) => emit(
     style == null
         ? state.copyWith(clearFilter: true)
@@ -103,6 +110,16 @@ class HistoryCubit extends Cubit<HistoryState> {
     final now = DateTime.now();
     emit(state.copyWith(lastViewedAt: now));
     await _store.writeInt(_lastViewedKey, now.millisecondsSinceEpoch);
+  }
+
+  Future<void> resetViewed() async {
+    emit(
+      state.copyWith(
+        lastViewedAt: DateTime.fromMillisecondsSinceEpoch(0),
+        clearFilter: true,
+      ),
+    );
+    await _store.remove(_lastViewedKey);
   }
 
   Future<void> delete(String id) => _repository.remove(id);

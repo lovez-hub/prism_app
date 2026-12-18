@@ -23,12 +23,14 @@ class ResultPage extends StatelessWidget {
     final theme = Theme.of(context);
     // The library is the source of truth once an image is saved, so the page
     // re-reads it and stays correct after a watermark removal or a delete.
-    final live = context.select((HistoryCubit cubit) {
-      for (final item in cubit.state.items) {
-        if (item.id == generation.id) return item;
-      }
-      return generation;
-    });
+    final saved = context.select(
+      (HistoryCubit cubit) => cubit.state.items
+          .where((item) => item.id == generation.id)
+          .firstOrNull,
+    );
+    final current = context.select((GenerateBloc bloc) => bloc.state.result);
+    final live =
+        saved ?? (current?.id == generation.id ? current! : generation);
 
     return Scaffold(
       appBar: AppBar(
@@ -39,15 +41,14 @@ class ResultPage extends StatelessWidget {
             onPressed: () async {
               await Clipboard.setData(ClipboardData(text: live.prompt));
               if (!context.mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Prompt copied')),
-              );
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(const SnackBar(content: Text('Prompt copied')));
             },
             icon: const Icon(Icons.copy_rounded),
           ),
           IconButton(
             tooltip: 'Delete',
-            onPressed: () => _confirmDelete(context, live),
+            onPressed: () => _confirmDelete(context, live, saved != null),
             icon: const Icon(Icons.delete_outline_rounded),
           ),
         ],
@@ -77,7 +78,7 @@ class ResultPage extends StatelessWidget {
           ),
           const SizedBox(height: 18),
           if (live.watermarked) ...[
-            _WatermarkCard(generation: live),
+            _WatermarkCard(generation: live, saved: saved != null),
             const SizedBox(height: 12),
           ],
           SectionCard(
@@ -119,16 +120,24 @@ class ResultPage extends StatelessWidget {
     );
   }
 
-  Future<void> _confirmDelete(BuildContext context, Generation item) async {
+  Future<void> _confirmDelete(
+    BuildContext context,
+    Generation item,
+    bool saved,
+  ) async {
+    final composer = context.read<GenerateBloc>();
     final cubit = context.read<HistoryCubit>();
     final navigator = Navigator.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Delete this image?'),
-        content: const Text(
-          'It will be removed from your library. This cannot be undone.',
+        content: Text(
+          saved
+              ? 'It will be removed from your library. This cannot be undone.'
+              : 'This image was not saved. Deleting it will clear the current result.',
         ),
+
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -145,13 +154,19 @@ class ResultPage extends StatelessWidget {
       ),
     );
     if (confirmed != true) return;
-    await cubit.delete(item.id);
-    navigator.pop();
+    if (saved) {
+      await cubit.delete(item.id);
+    } else if (composer.state.result?.id == item.id) {
+      composer.add(const GenerateResultDismissed());
+    }
+    if (context.mounted) navigator.pop();
   }
 }
 
 class _WatermarkCard extends StatelessWidget {
-  const _WatermarkCard({required this.generation});
+  const _WatermarkCard({required this.generation, required this.saved});
+
+  final bool saved;
 
   final Generation generation;
 
@@ -189,7 +204,16 @@ class _WatermarkCard extends StatelessWidget {
                 );
                 if (!purchased) return;
               }
-              await cubit.removeWatermark(generation.id);
+              if (!context.mounted) return;
+              final composer = context.read<GenerateBloc>();
+              if (saved) {
+                await cubit.removeWatermark(generation.id);
+              } else if (composer.state.result?.id == generation.id) {
+                composer.add(const GenerateWatermarkRemoved());
+              } else {
+                return;
+              }
+              if (!context.mounted) return;
               messenger.showSnackBar(
                 const SnackBar(content: Text('Watermark removed')),
               );

@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../ui/widgets/pro_badge.dart';
 import '../../../ui/widgets/section_card.dart';
+import '../../history/history_cubit.dart';
 import '../../paywall/paywall_page.dart';
 import '../../paywall/paywall_trigger.dart';
 import '../../result/result_page.dart';
@@ -47,7 +48,8 @@ class GeneratePage extends StatelessWidget {
               builder: (context, state) => UsagePill(
                 isPro: state.isPro,
                 remainingToday: state.remainingToday,
-                onTap: () => showPaywall(context, const PaywallTrigger.general()),
+                onTap: () =>
+                    showPaywall(context, const PaywallTrigger.general()),
               ),
             ),
             const SizedBox(width: 12),
@@ -81,6 +83,7 @@ class GeneratePage extends StatelessWidget {
           const PaywallTrigger.quota(),
         );
         // The user was interrupted mid-action: finish it for them.
+        if (!context.mounted || bloc.isClosed) return;
         bloc.add(
           purchased
               ? const GenerateRequested()
@@ -106,12 +109,7 @@ class _ComposerBody extends StatelessWidget {
           required bool locked,
           required String label,
           required VoidCallback apply,
-        }) => _guarded(
-          context,
-          locked: locked,
-          label: label,
-          apply: apply,
-        );
+        }) => _guarded(context, locked: locked, label: label, apply: apply);
 
         return ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 104),
@@ -121,7 +119,7 @@ class _ComposerBody extends StatelessWidget {
               state: state,
               onRetry: () => bloc.add(const GenerateRequested()),
               onOpenResult: () => Navigator.of(context).push(
-                MaterialPageRoute(
+                MaterialPageRoute<void>(
                   builder: (_) => ResultPage(generation: state.result!),
                 ),
               ),
@@ -246,11 +244,12 @@ class _ComposerBody extends StatelessWidget {
       useRootNavigator: true,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (sheetContext) =>
-          _OptionSheet(child: BlocBuilder<GenerateBloc, GenerateState>(
-            bloc: context.read<GenerateBloc>(),
-            builder: builder,
-          )),
+      builder: (sheetContext) => _OptionSheet(
+        child: BlocBuilder<GenerateBloc, GenerateState>(
+          bloc: context.read<GenerateBloc>(),
+          builder: builder,
+        ),
+      ),
     );
   }
 
@@ -285,7 +284,10 @@ class _ResultActions extends StatelessWidget {
   Widget build(BuildContext context) {
     final bloc = context.read<GenerateBloc>();
     final result = state.result!;
-    final saved = context.read<SettingsCubit>().state.saveToHistory;
+    final saved = context.select(
+      (HistoryCubit cubit) =>
+          cubit.state.items.any((item) => item.id == result.id),
+    );
 
     return Column(
       children: [
@@ -302,7 +304,7 @@ class _ResultActions extends StatelessWidget {
             Expanded(
               child: OutlinedButton.icon(
                 onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
+                  MaterialPageRoute<void>(
                     builder: (_) => ResultPage(generation: result),
                   ),
                 ),
@@ -315,15 +317,16 @@ class _ResultActions extends StatelessWidget {
         if (result.watermarked)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: _WatermarkRow(isPro: state.isPro, onRemove: () => bloc.add(
-              const GenerateWatermarkRemoved(),
-            )),
+            child: _WatermarkRow(
+              isPro: state.isPro,
+              onRemove: () => bloc.add(const GenerateWatermarkRemoved()),
+            ),
           ),
         if (!saved)
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
-              'Not saved — "Save to library" is off in Settings.',
+              'This image was not saved to your library.',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
@@ -585,9 +588,7 @@ class _OptionSheet extends StatelessWidget {
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: scheme.surface,
-            borderRadius: const BorderRadius.vertical(
-              top: Radius.circular(24),
-            ),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
           ),
           child: SafeArea(
             top: false,

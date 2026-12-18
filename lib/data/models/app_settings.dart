@@ -55,14 +55,15 @@ class AppSettings extends Equatable {
     }
     return AppSettings(
       themeMode: mode,
-      hapticsEnabled: json['hapticsEnabled'] as bool? ?? true,
-      saveToHistory: json['saveToHistory'] as bool? ?? true,
-      rememberLastOptions: json['rememberLastOptions'] as bool? ?? true,
-      lastOptions: json['lastOptions'] == null
-          ? const GenerationOptions()
-          : GenerationOptions.fromJson(
-              Map<String, dynamic>.from(json['lastOptions'] as Map),
-            ),
+      hapticsEnabled: json['hapticsEnabled'] != false,
+      saveToHistory: json['saveToHistory'] != false,
+      rememberLastOptions: json['rememberLastOptions'] != false,
+      lastOptions: switch (json['lastOptions']) {
+        final Map<String, dynamic> options => GenerationOptions.fromJson(
+          options,
+        ),
+        _ => const GenerationOptions(),
+      },
     );
   }
 

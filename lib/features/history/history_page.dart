@@ -150,9 +150,13 @@ class _MasonryGrid extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(child: _Column(items: left, lastViewedAt: lastViewedAt)),
+          Expanded(
+            child: _Column(items: left, lastViewedAt: lastViewedAt),
+          ),
           const SizedBox(width: 12),
-          Expanded(child: _Column(items: right, lastViewedAt: lastViewedAt)),
+          Expanded(
+            child: _Column(items: right, lastViewedAt: lastViewedAt),
+          ),
         ],
       ),
     );
@@ -193,7 +197,7 @@ class _LibraryTile extends StatelessWidget {
     final theme = Theme.of(context);
     return GestureDetector(
       onTap: () => Navigator.of(context).push(
-        MaterialPageRoute(
+        MaterialPageRoute<void>(
           builder: (_) => ResultPage(generation: generation),
         ),
       ),

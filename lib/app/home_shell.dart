@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../data/repositories/usage_repository.dart';
 import '../features/generate/view/generate_page.dart';
 import '../features/history/history_cubit.dart';
 import '../features/history/history_page.dart';
@@ -8,8 +9,29 @@ import '../features/settings/settings_page.dart';
 import 'app_nav_cubit.dart';
 import 'home_tab_bar.dart';
 
-class HomeShell extends StatelessWidget {
+class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
+
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell> {
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: context.read<UsageRepository>().refresh,
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -37,7 +59,17 @@ class HomeShell extends StatelessWidget {
         extendBody: true,
         body: IndexedStack(
           index: index,
-          children: const [GeneratePage(), HistoryPage(), SettingsPage()],
+          children: [
+            HeroMode(
+              enabled: index == AppNavCubit.composer,
+              child: const GeneratePage(),
+            ),
+            HeroMode(
+              enabled: index == AppNavCubit.library,
+              child: const HistoryPage(),
+            ),
+            const SettingsPage(),
+          ],
         ),
         bottomNavigationBar: HomeTabBar(
           index: index,

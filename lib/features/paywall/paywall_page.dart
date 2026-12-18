@@ -63,13 +63,18 @@ class PaywallPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
+    final working = context.select(
+      (PaywallCubit cubit) => cubit.state.isWorking,
+    );
     return BlocListener<PaywallCubit, PaywallState>(
       listenWhen: (previous, current) => previous.status != current.status,
       listener: (context, state) async {
         if (state.status != PurchaseStatus.succeeded) return;
         // Let the success state land before handing control back.
         await Future<void>.delayed(const Duration(milliseconds: 900));
-        if (context.mounted) Navigator.of(context).pop(true);
+        if (context.mounted && ModalRoute.isCurrentOf(context) == true) {
+          Navigator.of(context).pop(true);
+        }
       },
       child: Scaffold(
         body: Stack(
@@ -111,12 +116,17 @@ class PaywallPage extends StatelessWidget {
                 ],
               ),
             ),
-            const Align(alignment: Alignment.bottomCenter, child: _PurchaseBar()),
+            const Align(
+              alignment: Alignment.bottomCenter,
+              child: _PurchaseBar(),
+            ),
             Positioned(
               top: MediaQuery.paddingOf(context).top + 4,
               right: 8,
               child: IconButton(
-                onPressed: () => Navigator.of(context).pop(false),
+                onPressed: working
+                    ? null
+                    : () => Navigator.of(context).pop(false),
                 icon: const Icon(Icons.close_rounded),
                 tooltip: 'Close',
               ),
@@ -296,7 +306,11 @@ class _PlanCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
+            OverflowBar(
+              alignment: MainAxisAlignment.spaceBetween,
+              overflowAlignment: OverflowBarAlignment.start,
+              spacing: 6,
+              overflowSpacing: 4,
               children: [
                 Text(
                   plan.label,
@@ -304,7 +318,6 @@ class _PlanCard extends StatelessWidget {
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                const Spacer(),
                 if (plan.badge != null)
                   Container(
                     padding: const EdgeInsets.symmetric(
@@ -364,7 +377,9 @@ class _PurchaseBar extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: theme.colorScheme.surface,
-        border: Border(top: BorderSide(color: theme.colorScheme.outlineVariant)),
+        border: Border(
+          top: BorderSide(color: theme.colorScheme.outlineVariant),
+        ),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,

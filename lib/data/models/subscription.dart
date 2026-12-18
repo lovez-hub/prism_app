@@ -10,10 +10,6 @@ enum PlanId {
   final String price;
   final String period;
   final String? badge;
-
-  /// Only used to render "renews on ..." on the settings screen.
-  Duration get term =>
-      this == PlanId.annual ? const Duration(days: 365) : const Duration(days: 30);
 }
 
 class Subscription extends Equatable {
@@ -26,7 +22,13 @@ class Subscription extends Equatable {
 
   bool get isPro => plan != null;
 
-  DateTime? get renewsAt => purchasedAt?.add(plan?.term ?? Duration.zero);
+  DateTime? get renewsAt {
+    final date = purchasedAt;
+    if (date == null || plan == null) return null;
+    final month = date.month + (plan == PlanId.annual ? 12 : 1);
+    final lastDay = DateTime.utc(date.year, month + 1, 0).day;
+    return date.copyWith(month: month, day: date.day.clamp(1, lastDay));
+  }
 
   Map<String, dynamic> toJson() => {
     'plan': plan?.name,
@@ -34,17 +36,19 @@ class Subscription extends Equatable {
   };
 
   static Subscription fromJson(Map<String, dynamic> json) {
-    final planName = json['plan'] as String?;
-    if (planName == null) return const Subscription.free();
+    final planName = json['plan'];
+    final timestamp = json['purchasedAt'];
+    if (planName is! String || timestamp is! String) {
+      return const Subscription.free();
+    }
+    final purchasedAt = DateTime.tryParse(timestamp);
+    if (purchasedAt == null) return const Subscription.free();
     PlanId? plan;
     for (final value in PlanId.values) {
       if (value.name == planName) plan = value;
     }
     if (plan == null) return const Subscription.free();
-    return Subscription(
-      plan: plan,
-      purchasedAt: DateTime.tryParse(json['purchasedAt'] as String? ?? ''),
-    );
+    return Subscription(plan: plan, purchasedAt: purchasedAt);
   }
 
   @override

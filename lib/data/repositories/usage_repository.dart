@@ -10,6 +10,7 @@ class UsageRepository {
   UsageRepository(this._store);
 
   final PreferencesStore _store;
+  static const _key = 'usage.v2';
   static const _dayKey = 'usage.day.v1';
   static const _countKey = 'usage.count.v1';
 
@@ -22,8 +23,14 @@ class UsageRepository {
 
   int usedToday({DateTime? now}) {
     final today = _dayStamp(now ?? DateTime.now());
+    final record = _store.readObject(_key);
+    if (record != null) {
+      final count = record['count'];
+      return record['day'] == today && count is int && count > 0 ? count : 0;
+    }
     if (_store.readInt(_dayKey, fallback: -1) != today) return 0;
-    return _store.readInt(_countKey);
+    final count = _store.readInt(_countKey);
+    return count > 0 ? count : 0;
   }
 
   int remainingToday({DateTime? now}) =>
@@ -39,14 +46,18 @@ class UsageRepository {
   Future<void> recordGeneration({DateTime? now}) async {
     final moment = now ?? DateTime.now();
     final used = usedToday(now: moment) + 1;
-    await _store.writeInt(_dayKey, _dayStamp(moment));
-    await _store.writeInt(_countKey, used);
+    await _store.writeObject(_key, {'day': _dayStamp(moment), 'count': used});
     _controller.add(used);
   }
 
+  void refresh() => _controller.add(usedToday());
+
   Future<void> reset() async {
-    await _store.remove(_dayKey);
-    await _store.remove(_countKey);
+    await Future.wait([
+      _store.remove(_dayKey),
+      _store.remove(_countKey),
+      _store.remove(_key),
+    ]);
     _controller.add(0);
   }
 

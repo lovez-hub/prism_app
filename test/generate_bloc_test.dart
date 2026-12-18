@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:bloc_test/bloc_test.dart';
@@ -48,6 +49,110 @@ void main() {
     subscriptions: subscriptions,
     usage: usage,
   );
+
+  group('competing renders', () {
+    late _ControlledGenerator controlled;
+    late GenerateBloc bloc;
+
+    setUp(() {
+      generator = controlled = _ControlledGenerator();
+      bloc = buildBloc();
+    });
+
+    tearDown(() async {
+      await controlled.finishAll();
+      await bloc.close();
+    });
+
+    Future<StreamController<GenerationProgress>> start(String prompt) async {
+      final ready = bloc.stream.firstWhere(
+        (s) => s.isBusy && s.prompt == prompt,
+      );
+      bloc
+        ..add(GeneratePromptChanged(prompt))
+        ..add(const GenerateRequested());
+      await ready;
+      return controlled.jobs[prompt]!;
+    }
+
+    Future<void> cancel() async {
+      final idle = bloc.stream.firstWhere(
+        (s) => s.status == GenerateStatus.idle,
+      );
+      bloc.add(const GenerateCancelled());
+      await idle;
+    }
+
+    test(
+      'a cancelled render cannot finish a replacement or spend its credit',
+      () async {
+        final first = await start('first prompt');
+        await cancel();
+        final second = await start('second prompt');
+        await first.close();
+        await Future<void>.delayed(Duration.zero);
+        expect(history.items, isEmpty);
+        expect(usage.usedToday(), 0);
+        expect(bloc.state.isBusy, isTrue);
+
+        final finished = bloc.stream.firstWhere(
+          (s) => s.status == GenerateStatus.success,
+        );
+        await second.close();
+        expect((await finished).result?.prompt, 'second prompt');
+        expect(history.items.single.prompt, 'second prompt');
+        expect(usage.usedToday(), 1);
+      },
+    );
+
+    test(
+      'late progress and failure from a cancelled render are ignored',
+      () async {
+        final first = await start('first prompt');
+        await cancel();
+        await start('second prompt');
+        first.add(
+          const GenerationProgress(
+            label: 'stale',
+            value: 0.9,
+            stepDuration: Duration.zero,
+          ),
+        );
+        first.addError(const GenerationFailure.capacity());
+        await first.close();
+        await Future<void>.delayed(Duration.zero);
+        expect(bloc.state.isBusy, isTrue);
+        expect(bloc.state.failure, isNull);
+        expect(bloc.state.progress, 0);
+        expect(history.items, isEmpty);
+      },
+    );
+
+    test('applying a library template supersedes the active render', () async {
+      final first = await start('obsolete prompt');
+      final template = Generation(
+        id: 'template',
+        prompt: 'saved prompt',
+        options: const GenerationOptions(style: ArtStyle.illustration),
+        seed: 10,
+        createdAt: DateTime(2026, 10, 4),
+        watermarked: true,
+        renderMillis: 100,
+      );
+      final applied = bloc.stream.firstWhere(
+        (s) => s.prompt == template.prompt,
+      );
+      bloc.add(GenerateTemplateApplied(template));
+      await applied;
+      await first.close();
+      await Future<void>.delayed(Duration.zero);
+      expect(bloc.state.status, GenerateStatus.idle);
+      expect(bloc.state.result, isNull);
+      expect(bloc.state.options, template.options);
+      expect(history.items, isEmpty);
+      expect(usage.usedToday(), 0);
+    });
+  });
 
   group('a free user', () {
     blocTest<GenerateBloc, GenerateState>(
@@ -224,4 +329,24 @@ void main() {
       },
     );
   });
+}
+
+class _ControlledGenerator extends MockImageGenerator {
+  final jobs = <String, StreamController<GenerationProgress>>{};
+
+  @override
+  Stream<GenerationProgress> render({
+    required String prompt,
+    required GenerationOptions options,
+  }) {
+    final job = StreamController<GenerationProgress>();
+    jobs[prompt] = job;
+    return job.stream;
+  }
+
+  Future<void> finishAll() async {
+    for (final job in jobs.values) {
+      await job.close();
+    }
+  }
 }

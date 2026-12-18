@@ -40,17 +40,22 @@ class PaywallCubit extends Cubit<PaywallState> {
 
   final SubscriptionRepository _repository;
 
-  void selectPlan(PlanId plan) => emit(state.copyWith(selectedPlan: plan));
+  bool get _locked =>
+      isClosed || state.isWorking || state.status == PurchaseStatus.succeeded;
+
+  void selectPlan(PlanId plan) {
+    if (_locked) return;
+    emit(state.copyWith(selectedPlan: plan, clearMessage: true));
+  }
 
   Future<void> purchase() async {
-    if (state.isWorking) return;
-    emit(
-      state.copyWith(status: PurchaseStatus.purchasing, clearMessage: true),
-    );
+    if (_locked) return;
+    emit(state.copyWith(status: PurchaseStatus.purchasing, clearMessage: true));
     try {
       await _repository.purchase(state.selectedPlan, now: DateTime.now());
-      emit(state.copyWith(status: PurchaseStatus.succeeded));
+      if (!isClosed) emit(state.copyWith(status: PurchaseStatus.succeeded));
     } on Exception {
+      if (isClosed) return;
       emit(
         state.copyWith(
           status: PurchaseStatus.failed,
@@ -61,9 +66,23 @@ class PaywallCubit extends Cubit<PaywallState> {
   }
 
   Future<void> restore() async {
-    if (state.isWorking) return;
+    if (_locked) return;
     emit(state.copyWith(status: PurchaseStatus.restoring, clearMessage: true));
-    final restored = await _repository.restore();
+    final bool restored;
+    try {
+      restored = await _repository.restore();
+    } on Exception {
+      if (!isClosed) {
+        emit(
+          state.copyWith(
+            status: PurchaseStatus.failed,
+            message: 'Restore failed. Please try again.',
+          ),
+        );
+      }
+      return;
+    }
+    if (isClosed) return;
     emit(
       restored
           ? state.copyWith(status: PurchaseStatus.succeeded)

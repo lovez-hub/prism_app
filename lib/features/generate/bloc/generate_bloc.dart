@@ -19,19 +19,19 @@ part 'generate_state.dart';
 /// Owns the composer: the prompt, the options, and the lifecycle of a render.
 class GenerateBloc extends Bloc<GenerateEvent, GenerateState> {
   GenerateBloc({
-    required MockImageGenerator generator,
-    required HistoryRepository history,
+    required this._generator,
+    required this._history,
     required SettingsRepository settings,
     required SubscriptionRepository subscriptions,
     required UsageRepository usage,
-  }) : _generator = generator,
-       _history = history,
-       _settings = settings,
+  }) : _settings = settings,
        _subscriptions = subscriptions,
        _usage = usage,
        super(
          GenerateState(
-           options: settings.startingOptions,
+           options: subscriptions.current.isPro
+               ? settings.startingOptions
+               : settings.startingOptions.downgradedToFree(),
            isPro: subscriptions.current.isPro,
            remainingToday: usage.remainingToday(),
          ),
@@ -47,12 +47,14 @@ class GenerateBloc extends Bloc<GenerateEvent, GenerateState> {
       ),
     );
     on<GenerateStyleSelected>(
-      (event, emit) =>
-          emit(state.copyWith(options: state.options.copyWith(style: event.style))),
+      (event, emit) => emit(
+        state.copyWith(options: state.options.copyWith(style: event.style)),
+      ),
     );
     on<GenerateRatioSelected>(
-      (event, emit) =>
-          emit(state.copyWith(options: state.options.copyWith(ratio: event.ratio))),
+      (event, emit) => emit(
+        state.copyWith(options: state.options.copyWith(ratio: event.ratio)),
+      ),
     );
     on<GenerateQualitySelected>(
       (event, emit) => emit(
@@ -76,43 +78,56 @@ class GenerateBloc extends Bloc<GenerateEvent, GenerateState> {
       ),
     );
     on<GenerateSeedChanged>(
-      (event, emit) =>
-          emit(state.copyWith(options: state.options.copyWith(seed: event.seed))),
-    );
-    on<GenerateTemplateApplied>(
       (event, emit) => emit(
-        state.copyWith(
+        state.copyWith(options: state.options.copyWith(seed: event.seed)),
+      ),
+    );
+    on<GenerateTemplateApplied>((event, emit) {
+      _stopRender();
+      emit(
+        GenerateState(
           prompt: event.source.prompt,
           options: _subscriptions.current.isPro
               ? event.source.options
               : event.source.options.downgradedToFree(),
-          status: GenerateStatus.idle,
-          clearFailure: true,
+          isPro: _subscriptions.current.isPro,
+          remainingToday: _usage.remainingToday(),
         ),
-      ),
-    );
-    on<GenerateResultDismissed>(
-      (event, emit) => emit(
+      );
+    });
+    on<GenerateResultDismissed>((event, emit) {
+      _stopRender();
+      emit(
         state.copyWith(
           status: GenerateStatus.idle,
           clearResult: true,
           clearFailure: true,
         ),
-      ),
-    );
-    on<GenerateQuotaAcknowledged>(
-      (event, emit) => emit(state.copyWith(status: GenerateStatus.idle)),
-    );
+      );
+    });
+    on<GenerateQuotaAcknowledged>((event, emit) {
+      if (state.status != GenerateStatus.quotaBlocked) return;
+      emit(
+        state.copyWith(
+          status: state.result == null
+              ? GenerateStatus.idle
+              : GenerateStatus.success,
+        ),
+      );
+    });
+    on<GenerateReset>((event, emit) {
+      _stopRender();
+      emit(const GenerateState());
+    });
     on<GenerateCancelled>(_onCancelled);
     on<GenerateRequested>(_onRequested);
     on<GenerateWatermarkRemoved>(_onWatermarkRemoved);
     on<_GenerateEntitlementsChanged>(_onEntitlementsChanged);
-    on<_GenerateHistoryIdsChanged>(_onHistoryIdsChanged);
+    on<_GenerateHistoryChanged>(_onHistoryChanged);
 
-    _historySub = _history
-        .watch()
-        .map((items) => items.map((item) => item.id).toSet())
-        .listen((ids) => add(_GenerateHistoryIdsChanged(ids)));
+    _historySub = _history.watch().listen(
+      (items) => add(_GenerateHistoryChanged(items)),
+    );
 
     _subscriptionSub = _subscriptions.watch().listen(
       (value) => add(
@@ -140,16 +155,20 @@ class GenerateBloc extends Bloc<GenerateEvent, GenerateState> {
 
   late final StreamSubscription<Subscription> _subscriptionSub;
   late final StreamSubscription<int> _usageSub;
-  late final StreamSubscription<Set<String>> _historySub;
+  late final StreamSubscription<List<Generation>> _historySub;
 
   /// Ids seen in the library as of the last emission, so a real deletion
   /// (present, then gone) can be told apart from a result that was simply
   /// never saved (saveToHistory off) and so was never in this set at all.
   Set<String> _knownHistoryIds = {};
 
-  /// Set by [GenerateCancelled] and checked between render steps. The mock
-  /// backend has no cancel API, so the bloc simply stops caring about it.
-  bool _cancelled = false;
+  StreamIterator<GenerationProgress>? _activeRender;
+
+  void _stopRender() {
+    final active = _activeRender;
+    _activeRender = null;
+    unawaited(active?.cancel());
+  }
 
   Future<void> _onRequested(
     GenerateRequested event,
@@ -167,7 +186,10 @@ class GenerateBloc extends Bloc<GenerateEvent, GenerateState> {
     }
 
     final options = isPro ? state.options : state.options.downgradedToFree();
-    _cancelled = false;
+    final render = StreamIterator(
+      _generator.render(prompt: prompt, options: options),
+    );
+    _activeRender = render;
     final startedAt = DateTime.now();
 
     emit(
@@ -183,11 +205,9 @@ class GenerateBloc extends Bloc<GenerateEvent, GenerateState> {
     );
 
     try {
-      await for (final step in _generator.render(
-        prompt: prompt,
-        options: options,
-      )) {
-        if (_cancelled) return;
+      while (await render.moveNext()) {
+        if (!identical(_activeRender, render) || emit.isDone) return;
+        final step = render.current;
         emit(
           state.copyWith(
             status: GenerateStatus.generating,
@@ -198,12 +218,13 @@ class GenerateBloc extends Bloc<GenerateEvent, GenerateState> {
         );
       }
     } on GenerationFailure catch (failure) {
-      if (_cancelled) return;
+      if (!identical(_activeRender, render) || emit.isDone) return;
+      _activeRender = null;
       emit(state.copyWith(status: GenerateStatus.failure, failure: failure));
       return;
     }
 
-    if (_cancelled) return;
+    if (!identical(_activeRender, render) || emit.isDone) return;
 
     final generation = Generation(
       id: '${startedAt.microsecondsSinceEpoch}',
@@ -215,10 +236,13 @@ class GenerateBloc extends Bloc<GenerateEvent, GenerateState> {
       renderMillis: DateTime.now().difference(startedAt).inMilliseconds,
     );
 
-    if (_settings.current.saveToHistory) await _history.add(generation);
-    // Only successful renders count against the daily allowance.
-    if (!isPro) await _usage.recordGeneration();
-    await _settings.rememberOptions(options);
+    await Future.wait([
+      if (_settings.current.saveToHistory) _history.add(generation),
+      if (!isPro) _usage.recordGeneration(),
+      _settings.rememberOptions(options),
+    ]);
+    if (!identical(_activeRender, render) || emit.isDone) return;
+    _activeRender = null;
 
     emit(
       state.copyWith(
@@ -231,7 +255,7 @@ class GenerateBloc extends Bloc<GenerateEvent, GenerateState> {
 
   void _onCancelled(GenerateCancelled event, Emitter<GenerateState> emit) {
     if (state.status != GenerateStatus.generating) return;
-    _cancelled = true;
+    _stopRender();
     emit(
       state.copyWith(
         status: GenerateStatus.idle,
@@ -250,21 +274,27 @@ class GenerateBloc extends Bloc<GenerateEvent, GenerateState> {
     final result = state.result;
     if (result == null || !result.watermarked) return;
     if (!_subscriptions.current.isPro) return;
-    await _history.removeWatermark(result.id);
+    if (_history.items.any((item) => item.id == result.id)) {
+      await _history.removeWatermark(result.id);
+    }
+    if (emit.isDone || state.result?.id != result.id) return;
     emit(state.copyWith(result: result.copyWith(watermarked: false)));
   }
 
-  void _onHistoryIdsChanged(
-    _GenerateHistoryIdsChanged event,
+  void _onHistoryChanged(
+    _GenerateHistoryChanged event,
     Emitter<GenerateState> emit,
   ) {
     final result = state.result;
-    final wasDeleted =
-        result != null &&
-        _knownHistoryIds.contains(result.id) &&
-        !event.ids.contains(result.id);
-    _knownHistoryIds = event.ids;
-    if (!wasDeleted) return;
+    final wasSaved = result != null && _knownHistoryIds.contains(result.id);
+    _knownHistoryIds = event.items.map((item) => item.id).toSet();
+    if (result == null) return;
+    final saved = event.items.where((item) => item.id == result.id).firstOrNull;
+    if (saved != null) {
+      if (saved != result) emit(state.copyWith(result: saved));
+      return;
+    }
+    if (!wasSaved) return;
     // The image on screen was removed from the library elsewhere (the
     // Result page reached from here, or the Library tab) — showing it as
     // if it still exists would let "Regenerate"/"Details" act on nothing.
@@ -293,7 +323,7 @@ class GenerateBloc extends Bloc<GenerateEvent, GenerateState> {
 
   @override
   Future<void> close() async {
-    _cancelled = true;
+    _stopRender();
     await _subscriptionSub.cancel();
     await _usageSub.cancel();
     await _historySub.cancel();

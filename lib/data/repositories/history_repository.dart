@@ -7,10 +7,17 @@ import '../models/generation.dart';
 /// the composer can add an image and the library updates without being told.
 class HistoryRepository {
   HistoryRepository(this._store) {
-    _items = _store
-        .readList(_key)
-        .map(Generation.fromJson)
-        .toList(growable: false);
+    final restored = <String, Generation>{};
+    for (final entry in _store.readList(_key)) {
+      try {
+        final item = Generation.fromJson(entry);
+        restored.putIfAbsent(item.id, () => item);
+        if (restored.length == maxItems) break;
+      } on FormatException {
+        continue;
+      }
+    }
+    _items = List.unmodifiable(restored.values);
   }
 
   final PreferencesStore _store;
@@ -32,8 +39,10 @@ class HistoryRepository {
 
   int get storageBytes => _store.byteSizeOf(_key);
 
-  Future<void> add(Generation generation) =>
-      _commit([generation, ..._items].take(maxItems).toList(growable: false));
+  Future<void> add(Generation generation) => _commit([
+    generation,
+    ..._items.where((item) => item.id != generation.id).take(maxItems - 1),
+  ]);
 
   Future<void> remove(String id) =>
       _commit(_items.where((item) => item.id != id).toList(growable: false));
@@ -46,8 +55,8 @@ class HistoryRepository {
   Future<void> clear() => _commit(const []);
 
   Future<void> _commit(List<Generation> next) async {
-    _items = next;
-    _controller.add(next);
+    _items = List.unmodifiable(next);
+    _controller.add(_items);
     await _store.writeList(
       _key,
       next.map((item) => item.toJson()).toList(growable: false),

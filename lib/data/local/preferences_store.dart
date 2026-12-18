@@ -15,29 +15,27 @@ class PreferencesStore {
   static Future<PreferencesStore> open() async =>
       PreferencesStore(await SharedPreferences.getInstance());
 
-  Map<String, dynamic>? readObject(String key) {
-    final raw = _prefs.getString(key);
+  Object? _decode(String key) {
+    final raw = readString(key);
     if (raw == null) return null;
     try {
-      return Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      return jsonDecode(raw);
     } on FormatException {
-      // Corrupt or migrated-away payload: drop it rather than crash on boot.
       _prefs.remove(key);
       return null;
     }
   }
 
+  Map<String, dynamic>? readObject(String key) {
+    final value = _decode(key);
+    return value is Map<String, dynamic> ? value : null;
+  }
+
   List<Map<String, dynamic>> readList(String key) {
-    final raw = _prefs.getString(key);
-    if (raw == null) return const [];
-    try {
-      return (jsonDecode(raw) as List)
-          .map((e) => Map<String, dynamic>.from(e as Map))
-          .toList();
-    } on FormatException {
-      _prefs.remove(key);
-      return const [];
-    }
+    final value = _decode(key);
+    return value is List<dynamic>
+        ? value.whereType<Map<String, dynamic>>().toList(growable: false)
+        : const [];
   }
 
   Future<void> writeObject(String key, Map<String, dynamic> value) =>
@@ -46,18 +44,23 @@ class PreferencesStore {
   Future<void> writeList(String key, List<Map<String, dynamic>> value) =>
       _prefs.setString(key, jsonEncode(value));
 
-  int readInt(String key, {int fallback = 0}) =>
-      _prefs.getInt(key) ?? fallback;
+  int readInt(String key, {int fallback = 0}) {
+    final value = _prefs.get(key);
+    return value is int ? value : fallback;
+  }
 
   Future<void> writeInt(String key, int value) => _prefs.setInt(key, value);
 
-  String? readString(String key) => _prefs.getString(key);
+  String? readString(String key) {
+    final value = _prefs.get(key);
+    return value is String ? value : null;
+  }
 
   Future<void> writeString(String key, String value) =>
       _prefs.setString(key, value);
 
   /// Approximate on-disk size of one key, for the storage row in settings.
-  int byteSizeOf(String key) => (_prefs.getString(key) ?? '').length;
+  int byteSizeOf(String key) => utf8.encode(readString(key) ?? '').length;
 
   Future<void> remove(String key) => _prefs.remove(key);
 

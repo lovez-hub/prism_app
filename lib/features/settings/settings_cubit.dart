@@ -13,15 +13,11 @@ import '../../data/repositories/usage_repository.dart';
 class SettingsCubit extends Cubit<AppSettings> {
   SettingsCubit({
     required SettingsRepository settings,
-    required HistoryRepository history,
-    required SubscriptionRepository subscriptions,
-    required UsageRepository usage,
-    required PreferencesStore store,
+    required this._history,
+    required this._subscriptions,
+    required this._usage,
+    required this._store,
   }) : _settings = settings,
-       _history = history,
-       _subscriptions = subscriptions,
-       _usage = usage,
-       _store = store,
        super(settings.current) {
     _subscription = _settings.watch().listen(emit);
   }
@@ -34,16 +30,16 @@ class SettingsCubit extends Cubit<AppSettings> {
   late final StreamSubscription<AppSettings> _subscription;
 
   void setThemeMode(ThemeMode mode) =>
-      _settings.save(state.copyWith(themeMode: mode));
+      _settings.save(_settings.current.copyWith(themeMode: mode));
 
   void setHaptics({required bool enabled}) =>
-      _settings.save(state.copyWith(hapticsEnabled: enabled));
+      _settings.save(_settings.current.copyWith(hapticsEnabled: enabled));
 
   void setSaveToHistory({required bool enabled}) =>
-      _settings.save(state.copyWith(saveToHistory: enabled));
+      _settings.save(_settings.current.copyWith(saveToHistory: enabled));
 
   void setRememberLastOptions({required bool enabled}) =>
-      _settings.save(state.copyWith(rememberLastOptions: enabled));
+      _settings.save(_settings.current.copyWith(rememberLastOptions: enabled));
 
   int get storageBytes => _history.storageBytes;
 

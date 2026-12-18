@@ -75,6 +75,10 @@ class GenerateRequested extends GenerateEvent {
   const GenerateRequested();
 }
 
+class GenerateReset extends GenerateEvent {
+  const GenerateReset();
+}
+
 class GenerateCancelled extends GenerateEvent {
   const GenerateCancelled();
 }
@@ -104,11 +108,9 @@ class _GenerateEntitlementsChanged extends GenerateEvent {
   List<Object?> get props => [isPro, remainingToday];
 }
 
-/// The library's contents changed — carries just the ids so the bloc can
-/// notice its currently-shown result was deleted out from under it.
-class _GenerateHistoryIdsChanged extends GenerateEvent {
-  const _GenerateHistoryIdsChanged(this.ids);
-  final Set<String> ids;
+class _GenerateHistoryChanged extends GenerateEvent {
+  const _GenerateHistoryChanged(this.items);
+  final List<Generation> items;
   @override
-  List<Object?> get props => [ids];
+  List<Object?> get props => [items];
 }

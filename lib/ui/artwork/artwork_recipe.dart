@@ -61,6 +61,7 @@ class ArtworkRecipe {
   final bool letterbox;
   final bool isDarkCanvas;
 
+  static const _cacheLimit = 128;
   static final Map<String, ArtworkRecipe> _cache = {};
 
   static ArtworkRecipe of({
@@ -68,13 +69,16 @@ class ArtworkRecipe {
     required int seed,
     required GenerationOptions options,
   }) {
-    final key = '$seed|${options.style.name}|${options.quality.name}|'
-        '${options.ratio.name}|${options.creativity.toStringAsFixed(2)}|'
+    final key =
+        '$seed|${options.style.name}|${options.quality.name}|'
+        '${options.ratio.name}|${options.creativity}|'
         '${stableHash(prompt)}';
-    return _cache.putIfAbsent(
-      key,
-      () => _build(prompt: prompt, seed: seed, options: options),
-    );
+    final recipe =
+        _cache.remove(key) ??
+        _build(prompt: prompt, seed: seed, options: options);
+    if (_cache.length == _cacheLimit) _cache.remove(_cache.keys.first);
+    _cache[key] = recipe;
+    return recipe;
   }
 
   static ArtworkRecipe _build({

@@ -48,18 +48,32 @@ class Generation extends Equatable {
     'renderMillis': renderMillis,
   };
 
-  static Generation fromJson(Map<String, dynamic> json) => Generation(
-    id: json['id'] as String,
-    prompt: json['prompt'] as String,
-    options: GenerationOptions.fromJson(
-      Map<String, dynamic>.from(json['options'] as Map),
-    ),
-    seed: json['seed'] as int,
-    createdAt:
-        DateTime.tryParse(json['createdAt'] as String? ?? '') ?? DateTime.now(),
-    watermarked: json['watermarked'] as bool? ?? true,
-    renderMillis: json['renderMillis'] as int? ?? 0,
-  );
+  static Generation fromJson(Map<String, dynamic> json) {
+    if (json case {
+      'id': final String id,
+      'prompt': final String prompt,
+      'options': final Map<String, dynamic> options,
+      'seed': final int seed,
+      'createdAt': final String timestamp,
+    }) {
+      final createdAt = DateTime.tryParse(timestamp);
+      if (id.isNotEmpty && createdAt != null) {
+        return Generation(
+          id: id,
+          prompt: prompt,
+          options: GenerationOptions.fromJson(options),
+          seed: seed,
+          createdAt: createdAt,
+          watermarked: json['watermarked'] != false,
+          renderMillis: switch (json['renderMillis']) {
+            final int value when value >= 0 => value,
+            _ => 0,
+          },
+        );
+      }
+    }
+    throw const FormatException('Invalid generation');
+  }
 
   @override
   List<Object?> get props => [

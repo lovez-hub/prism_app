@@ -9,6 +9,7 @@ import '../../data/repositories/usage_repository.dart';
 import '../../ui/widgets/pro_badge.dart';
 import '../../ui/widgets/section_card.dart';
 import '../entitlements/entitlements_cubit.dart';
+import '../generate/bloc/generate_bloc.dart';
 import '../history/history_cubit.dart';
 import '../paywall/paywall_page.dart';
 import '../paywall/paywall_trigger.dart';
@@ -58,7 +59,11 @@ class _SubscriptionCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
+              OverflowBar(
+                alignment: MainAxisAlignment.spaceBetween,
+                overflowAlignment: OverflowBarAlignment.start,
+                spacing: 12,
+                overflowSpacing: 4,
                 children: [
                   Text(
                     'Free plan',
@@ -66,7 +71,6 @@ class _SubscriptionCard extends StatelessWidget {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  const Spacer(),
                   Text(
                     '$used of $limit today',
                     style: theme.textTheme.bodySmall?.copyWith(
@@ -131,10 +135,13 @@ class _SubscriptionCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
+            OverflowBar(
+              alignment: MainAxisAlignment.spaceBetween,
+              overflowAlignment: OverflowBarAlignment.start,
+              spacing: 12,
+              overflowSpacing: 4,
               children: [
                 const ProBadge(label: 'PRISM PRO'),
-                const Spacer(),
                 Text(
                   subscription.plan!.label,
                   style: theme.textTheme.bodySmall?.copyWith(
@@ -269,7 +276,10 @@ class _AppearanceCard extends StatelessWidget {
         onSelectionChanged: (value) =>
             context.read<SettingsCubit>().setThemeMode(value.first),
         style: SegmentedButton.styleFrom(
-          textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+          textStyle: const TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ),
     );
@@ -321,7 +331,8 @@ class _StorageCard extends StatelessWidget {
     final theme = Theme.of(context);
     final cubit = context.read<SettingsCubit>();
     // The count lives in the library, so watch that rather than settings.
-    final count = context.watch<HistoryCubit>().state.items.length;
+    final history = context.watch<HistoryCubit>();
+    final count = history.state.items.length;
 
     return SectionCard(
       title: 'Storage',
@@ -374,7 +385,14 @@ class _StorageCard extends StatelessWidget {
                         'Library, subscription, daily usage and preferences go '
                         'back to a fresh install.',
                     action: 'Reset',
-                    onConfirmed: cubit.resetEverything,
+                    onConfirmed: () async {
+                      if (!context.mounted) return;
+                      context.read<GenerateBloc>().add(const GenerateReset());
+                      await Future.wait([
+                        cubit.resetEverything(),
+                        history.resetViewed(),
+                      ]);
+                    },
                   ),
                   child: const Text('Reset app'),
                 ),
