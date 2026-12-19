@@ -125,6 +125,14 @@ class _ComposerBody extends StatelessWidget {
               ),
               onExampleTap: (value) => bloc.add(GeneratePromptChanged(value)),
             ),
+            if (state.saveFailed)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(
+                  'Some changes could not be saved. They may be lost when you close Prism.',
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
             if (state.status == GenerateStatus.success && state.result != null)
               Padding(
                 padding: const EdgeInsets.only(top: 12),

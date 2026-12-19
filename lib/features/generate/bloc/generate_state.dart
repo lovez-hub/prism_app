@@ -20,6 +20,7 @@ class GenerateState extends Equatable {
     this.stageDuration = Duration.zero,
     this.result,
     this.failure,
+    this.saveFailed = false,
     this.isPro = false,
     this.remainingToday = UsageRepository.freeDailyLimit,
   });
@@ -36,6 +37,7 @@ class GenerateState extends Equatable {
 
   final Generation? result;
   final GenerationFailure? failure;
+  final bool saveFailed;
 
   final bool isPro;
   final int remainingToday;
@@ -53,6 +55,7 @@ class GenerateState extends Equatable {
     Duration? stageDuration,
     Generation? result,
     GenerationFailure? failure,
+    bool? saveFailed,
     bool? isPro,
     int? remainingToday,
     bool clearResult = false,
@@ -66,6 +69,7 @@ class GenerateState extends Equatable {
     stageDuration: stageDuration ?? this.stageDuration,
     result: clearResult ? null : (result ?? this.result),
     failure: clearFailure ? null : (failure ?? this.failure),
+    saveFailed: !clearResult && (saveFailed ?? this.saveFailed),
     isPro: isPro ?? this.isPro,
     remainingToday: remainingToday ?? this.remainingToday,
   );
@@ -80,6 +84,7 @@ class GenerateState extends Equatable {
     stageDuration,
     result,
     failure,
+    saveFailed,
     isPro,
     remainingToday,
   ];

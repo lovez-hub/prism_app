@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +19,7 @@ Future<PreferencesStore> launch(
   WidgetTester tester, {
   Size size = const Size(390, 844),
   double scale = 1,
+  Completer<void>? historyWrite,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -25,7 +28,12 @@ Future<PreferencesStore> launch(
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
   SharedPreferences.setMockInitialValues({});
-  final store = await PreferencesStore.open();
+  final store = historyWrite == null
+      ? await PreferencesStore.open()
+      : _PendingHistoryStore(
+          await SharedPreferences.getInstance(),
+          historyWrite,
+        );
   await tester.pumpWidget(
     PrismApp(
       store: store,
@@ -111,6 +119,55 @@ void main() {
     expect(bloc.state.status, GenerateStatus.success);
     return bloc;
   }
+
+  testWidgets('a late cancellation cannot hide an already billed result', (
+    tester,
+  ) async {
+    final write = Completer<void>();
+    final store = await launch(tester, historyWrite: write);
+    final bloc = tester.element(find.byType(GeneratePage)).read<GenerateBloc>();
+    bloc
+      ..add(const GeneratePromptChanged('A paper lantern'))
+      ..add(const GenerateRequested());
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 6));
+    expect(UsageRepository(store).usedToday(), 1);
+    bloc.add(const GenerateCancelled());
+    await tester.pump();
+    final pending = bloc.state;
+    write.complete();
+    await tester.pumpAndSettle();
+    expect(pending.status, GenerateStatus.success);
+    expect(bloc.state.result, HistoryRepository(store).items.single);
+    expect(UsageRepository(store).usedToday(), 1);
+  }, variant: ios);
+
+  testWidgets(
+    'a failed history write leaves the result usable with a warning',
+    (tester) async {
+      final write = Completer<void>();
+      final store = await launch(tester, historyWrite: write);
+      final bloc = tester
+          .element(find.byType(GeneratePage))
+          .read<GenerateBloc>();
+      bloc
+        ..add(const GeneratePromptChanged('A paper lantern'))
+        ..add(const GenerateRequested());
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 6));
+      write.completeError(Exception('storage unavailable'));
+      await tester.pumpAndSettle();
+      expect(bloc.state.status, GenerateStatus.success);
+      expect(find.text('Details'), findsOneWidget);
+      expect(find.textContaining('could not be saved'), findsOneWidget);
+      expect(HistoryRepository(store).items, isEmpty);
+      expect(UsageRepository(store).usedToday(), 1);
+      bloc.add(const GenerateResultDismissed());
+      await tester.pumpAndSettle();
+      expect(find.textContaining('could not be saved'), findsNothing);
+    },
+    variant: ios,
+  );
 
   for (final save in [true, false]) {
     testWidgets(
@@ -254,5 +311,17 @@ void main() {
       },
       variant: ios,
     );
+  }
+}
+
+class _PendingHistoryStore extends PreferencesStore {
+  _PendingHistoryStore(super.prefs, this.write);
+
+  final Completer<void> write;
+
+  @override
+  Future<void> writeList(String key, List<Map<String, dynamic>> value) async {
+    await write.future;
+    await super.writeList(key, value);
   }
 }

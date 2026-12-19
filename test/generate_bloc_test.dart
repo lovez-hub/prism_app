@@ -293,6 +293,34 @@ void main() {
     );
   });
 
+  for (final stop in ['cancel', 'reset', 'close']) {
+    test('a deferred rejection after $stop cannot escape the render', () async {
+      generator = MockImageGenerator(timeScale: 0.1);
+      final bloc = buildBloc();
+      addTearDown(() async {
+        if (!bloc.isClosed) await bloc.close();
+      });
+      final started = bloc.stream.firstWhere((s) => s.isBusy);
+      bloc
+        ..add(const GeneratePromptChanged('nsfw test'))
+        ..add(const GenerateRequested());
+      await started;
+      await Future<void>.delayed(Duration.zero);
+      switch (stop) {
+        case 'close':
+          await bloc.close();
+        case 'cancel':
+          bloc.add(const GenerateCancelled());
+        case 'reset':
+          bloc.add(const GenerateReset());
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      if (!bloc.isClosed) expect(bloc.state.status, GenerateStatus.idle);
+      expect(history.items, isEmpty);
+      expect(usage.usedToday(), 0);
+    });
+  }
+
   group('failures', () {
     blocTest<GenerateBloc, GenerateState>(
       'a rejected prompt is reported and costs nothing',

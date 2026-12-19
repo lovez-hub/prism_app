@@ -83,7 +83,7 @@ class GenerateBloc extends Bloc<GenerateEvent, GenerateState> {
       ),
     );
     on<GenerateTemplateApplied>((event, emit) {
-      _stopRender();
+      unawaited(_stopRender());
       emit(
         GenerateState(
           prompt: event.source.prompt,
@@ -96,7 +96,7 @@ class GenerateBloc extends Bloc<GenerateEvent, GenerateState> {
       );
     });
     on<GenerateResultDismissed>((event, emit) {
-      _stopRender();
+      unawaited(_stopRender());
       emit(
         state.copyWith(
           status: GenerateStatus.idle,
@@ -116,7 +116,7 @@ class GenerateBloc extends Bloc<GenerateEvent, GenerateState> {
       );
     });
     on<GenerateReset>((event, emit) {
-      _stopRender();
+      unawaited(_stopRender());
       emit(const GenerateState());
     });
     on<GenerateCancelled>(_onCancelled);
@@ -164,10 +164,14 @@ class GenerateBloc extends Bloc<GenerateEvent, GenerateState> {
 
   StreamIterator<GenerationProgress>? _activeRender;
 
-  void _stopRender() {
+  Future<void> _stopRender() async {
     final active = _activeRender;
     _activeRender = null;
-    unawaited(active?.cancel());
+    try {
+      await active?.cancel();
+    } on GenerationFailure {
+      return;
+    }
   }
 
   Future<void> _onRequested(
@@ -236,26 +240,31 @@ class GenerateBloc extends Bloc<GenerateEvent, GenerateState> {
       renderMillis: DateTime.now().difference(startedAt).inMilliseconds,
     );
 
-    await Future.wait([
+    _activeRender = null;
+    final saving = Future.wait([
       if (_settings.current.saveToHistory) _history.add(generation),
       if (!isPro) _usage.recordGeneration(),
       _settings.rememberOptions(options),
     ]);
-    if (!identical(_activeRender, render) || emit.isDone) return;
-    _activeRender = null;
-
     emit(
       state.copyWith(
         status: GenerateStatus.success,
         result: generation,
         progress: 1,
+        remainingToday: _usage.remainingToday(),
       ),
     );
+    try {
+      await saving;
+    } on Exception {
+      if (emit.isDone || state.result?.id != generation.id) return;
+      emit(state.copyWith(saveFailed: true));
+    }
   }
 
   void _onCancelled(GenerateCancelled event, Emitter<GenerateState> emit) {
     if (state.status != GenerateStatus.generating) return;
-    _stopRender();
+    unawaited(_stopRender());
     emit(
       state.copyWith(
         status: GenerateStatus.idle,
@@ -323,10 +332,11 @@ class GenerateBloc extends Bloc<GenerateEvent, GenerateState> {
 
   @override
   Future<void> close() async {
-    _stopRender();
+    final stopping = _stopRender();
     await _subscriptionSub.cancel();
     await _usageSub.cancel();
     await _historySub.cancel();
-    return super.close();
+    await super.close();
+    await stopping;
   }
 }
